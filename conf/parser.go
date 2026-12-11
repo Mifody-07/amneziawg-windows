@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/text/encoding/unicode"
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/l18n"
@@ -409,6 +410,12 @@ func FromWgQuick(s string, name string) (*Config, error) {
 					return nil, err
 				}
 				conf.Interface.MTU = m
+			case "outboundadapter":
+				guid, err := windows.GUIDFromString(val)
+				if err != nil {
+					return nil, fmt.Errorf("invalid OutboundAdapter GUID %q: %w", val, err)
+				}
+				conf.Interface.OutboundAdapter = guid
 			case "address":
 				addresses, err := splitList(val)
 				if err != nil {

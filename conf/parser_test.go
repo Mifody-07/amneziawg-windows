@@ -9,7 +9,10 @@ import (
 	"net"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 const testInput = `
@@ -73,6 +76,29 @@ func contains(t *testing.T, list, element interface{}) bool {
 	_, fn, line, _ := runtime.Caller(1)
 	t.Errorf("Error %s:%d\nelement not found: %#v", fn, line, element)
 	return false
+}
+
+func TestOutboundAdapterRoundTrip(t *testing.T) {
+	const guid = "{33EFBF79-E777-4490-B63A-6C2500B6DD2F}"
+	input := strings.Replace(testInput, "[Interface]", "[Interface]\nOutboundAdapter = "+guid, 1)
+	config, err := FromWgQuick(input, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := windows.GUIDFromString(guid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := FromWgQuick(config.ToWgQuick(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.Interface.OutboundAdapter != want {
+		t.Fatalf("restored adapter = %v, want %v", restored.Interface.OutboundAdapter, want)
+	}
+	if _, err := FromWgQuick(strings.Replace(input, guid, "14", 1), "test"); err == nil {
+		t.Fatal("accepted an interface index in place of a GUID")
+	}
 }
 
 func TestFromWgQuick(t *testing.T) {

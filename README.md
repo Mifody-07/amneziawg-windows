@@ -1,5 +1,11 @@
 # Embeddable WireGuard Tunnel Library
 
+## Outbound adapter fork
+
+This fork is the tunnel backend for the [AmneziaWG Windows client with outbound adapter selection](https://github.com/Mifody-07/amneziawg-windows-client). It lets each tunnel bind its UDP transport to a specific Windows network adapter, identified by its GUID. This is useful when another VPN owns the default route. In explicit mode the tunnel waits for the selected adapter instead of falling back to a different one.
+
+With no adapter selected, the upstream route selection is used.
+
 A simple yet effective way of leveraging the existing WireGuard codebase.
 This is more or less the same thing as the
 [embeddable-dll-service](https://git.zx2c4.com/wireguard-windows/about/embeddable-dll-service/README.md) and

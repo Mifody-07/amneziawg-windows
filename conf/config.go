@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/curve25519"
+	"golang.org/x/sys/windows"
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/l18n"
 )
@@ -43,17 +44,18 @@ type Config struct {
 }
 
 type Interface struct {
-	PrivateKey Key
-	Addresses  []IPCidr
-	ListenPort uint16
-	MTU        uint16
-	DNS        []net.IP
-	DNSSearch  []string
-	PreUp      string
-	PostUp     string
-	PreDown    string
-	PostDown   string
-	TableOff   bool
+	PrivateKey      Key
+	Addresses       []IPCidr
+	ListenPort      uint16
+	MTU             uint16
+	DNS             []net.IP
+	DNSSearch       []string
+	PreUp           string
+	PostUp          string
+	PreDown         string
+	PostDown        string
+	TableOff        bool
+	OutboundAdapter windows.GUID
 
 	JunkPacketCount            uint16
 	JunkPacketMinSize          uint16

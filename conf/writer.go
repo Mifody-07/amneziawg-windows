@@ -8,6 +8,8 @@ package conf
 import (
 	"fmt"
 	"strings"
+
+	"golang.org/x/sys/windows"
 )
 
 // boolToUAPI converts awg-quick on/off (and 0/1/true/false) to UAPI 1/0.
@@ -136,6 +138,9 @@ func (conf *Config) ToWgQuick() string {
 
 	if conf.Interface.MTU > 0 {
 		output.WriteString(fmt.Sprintf("MTU = %d\n", conf.Interface.MTU))
+	}
+	if conf.Interface.OutboundAdapter != (windows.GUID{}) {
+		output.WriteString(fmt.Sprintf("OutboundAdapter = %s\n", conf.Interface.OutboundAdapter.String()))
 	}
 
 	if len(conf.Interface.PreUp) > 0 {

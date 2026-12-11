@@ -17,7 +17,7 @@ import (
 	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/winipcfg"
 )
 
-func bindSocketRoute(family winipcfg.AddressFamily, binder conn.BindSocketToInterface, ourLUID winipcfg.LUID, lastLUID *winipcfg.LUID, lastIndex *uint32, blackholeWhenLoop bool) error {
+func bindSocketRoute(family winipcfg.AddressFamily, binder conn.BindSocketToInterface, ourLUID winipcfg.LUID, lastLUID *winipcfg.LUID, lastIndex *uint32, blackholeWhenLoop bool, outboundAdapter windows.GUID) error {
 	r, err := winipcfg.GetIPForwardTable2(family)
 	if err != nil {
 		return err
@@ -25,12 +25,21 @@ func bindSocketRoute(family winipcfg.AddressFamily, binder conn.BindSocketToInte
 	lowestMetric := ^uint32(0)
 	index := uint32(0)       // Zero is "unspecified", which for IP_UNICAST_IF resets the value, which is what we want.
 	luid := winipcfg.LUID(0) // Hopefully luid zero is unspecified, but hard to find docs saying so.
+	pinned := outboundAdapter != (windows.GUID{})
 	for i := range r {
-		if r[i].DestinationPrefix.PrefixLength != 0 || r[i].InterfaceLUID == ourLUID {
+		if r[i].InterfaceLUID == ourLUID || (!pinned && r[i].DestinationPrefix.PrefixLength != 0) {
 			continue
 		}
 		ifrow, err := r[i].InterfaceLUID.Interface()
 		if err != nil || ifrow.OperStatus != winipcfg.IfOperStatusUp {
+			continue
+		}
+		if pinned {
+			if ifrow.InterfaceGUID == outboundAdapter {
+				index = r[i].InterfaceIndex
+				luid = r[i].InterfaceLUID
+				break
+			}
 			continue
 		}
 
@@ -48,20 +57,27 @@ func bindSocketRoute(family winipcfg.AddressFamily, binder conn.BindSocketToInte
 	if luid == *lastLUID && index == *lastIndex {
 		return nil
 	}
+	blackhole := index == 0 && (blackholeWhenLoop || pinned)
+	if family == windows.AF_INET {
+		err = binder.BindSocketToInterface4(index, blackhole)
+		if err == nil {
+			log.Printf("Binding v4 socket to interface %d (blackhole=%v)", index, blackhole)
+		}
+	} else if family == windows.AF_INET6 {
+		err = binder.BindSocketToInterface6(index, blackhole)
+		if err == nil {
+			log.Printf("Binding v6 socket to interface %d (blackhole=%v)", index, blackhole)
+		}
+	}
+	if err != nil {
+		return err
+	}
 	*lastLUID = luid
 	*lastIndex = index
-	blackhole := blackholeWhenLoop && index == 0
-	if family == windows.AF_INET {
-		log.Printf("Binding v4 socket to interface %d (blackhole=%v)", index, blackhole)
-		return binder.BindSocketToInterface4(index, blackhole)
-	} else if family == windows.AF_INET6 {
-		log.Printf("Binding v6 socket to interface %d (blackhole=%v)", index, blackhole)
-		return binder.BindSocketToInterface6(index, blackhole)
-	}
 	return nil
 }
 
-func monitorDefaultRoutes(family winipcfg.AddressFamily, binder conn.BindSocketToInterface, autoMTU bool, blackholeWhenLoop bool, tun *tun.NativeTun) ([]winipcfg.ChangeCallback, error) {
+func monitorDefaultRoutes(family winipcfg.AddressFamily, binder conn.BindSocketToInterface, autoMTU bool, blackholeWhenLoop bool, tun *tun.NativeTun, outboundAdapter windows.GUID) ([]winipcfg.ChangeCallback, error) {
 	var minMTU uint32
 	if family == windows.AF_INET {
 		minMTU = 576
@@ -73,7 +89,7 @@ func monitorDefaultRoutes(family winipcfg.AddressFamily, binder conn.BindSocketT
 	lastIndex := ^uint32(0)
 	lastMTU := uint32(0)
 	doIt := func() error {
-		err := bindSocketRoute(family, binder, ourLUID, &lastLUID, &lastIndex, blackholeWhenLoop)
+		err := bindSocketRoute(family, binder, ourLUID, &lastLUID, &lastIndex, blackholeWhenLoop, outboundAdapter)
 		if err != nil {
 			return err
 		}
@@ -136,7 +152,7 @@ func monitorDefaultRoutes(family winipcfg.AddressFamily, binder conn.BindSocketT
 	}
 
 	cbr, err := winipcfg.RegisterRouteChangeCallback(func(notificationType winipcfg.MibNotificationType, route *winipcfg.MibIPforwardRow2) {
-		if route != nil && route.DestinationPrefix.PrefixLength == 0 {
+		if route != nil && (route.DestinationPrefix.PrefixLength == 0 || outboundAdapter != (windows.GUID{})) {
 			bump()
 		}
 	})
@@ -144,7 +160,7 @@ func monitorDefaultRoutes(family winipcfg.AddressFamily, binder conn.BindSocketT
 		return nil, err
 	}
 	cbi, err := winipcfg.RegisterInterfaceChangeCallback(func(notificationType winipcfg.MibNotificationType, iface *winipcfg.MibIPInterfaceRow) {
-		if notificationType == winipcfg.MibParameterNotification {
+		if notificationType == winipcfg.MibParameterNotification || outboundAdapter != (windows.GUID{}) {
 			bump()
 		}
 	})
